@@ -92,6 +92,8 @@ namespace AlwaysInFocus
         private static uint presenterProcessId;
         private static string ProcessName = "POWERPNT"; 
         private static System.Diagnostics.Process[] procs = new System.Diagnostics.Process[0];
+        private System.Windows.Threading.DispatcherTimer _processCheckTimer;
+        private IntPtr _resolvedPresenterHwnd;
 
         public bool IsPowerPointSelected { get => isPowerPointSelected; set { isPowerPointSelected = value; OnPropertyChanged(); } }
         private bool isPowerPointSelected;
@@ -151,45 +153,74 @@ namespace AlwaysInFocus
                 return;
             }
 
-            ProcessName = SelectedOption.Id.ToUpperInvariant(); 
+            ProcessName = SelectedOption.Id.ToUpperInvariant();
 
-            
-            var foundProcs = System.Diagnostics.Process.GetProcessesByName(SelectedOption.Id);
-            if (foundProcs.Length == 0)
-            {
-                System.Windows.MessageBox.Show($"Could not find process: {SelectedOption.Id}", "Error");
-                return;
-            }
+            TryResolvePresenterProcess();
 
-            presenterHwnd = foundProcs[0].MainWindowHandle;
-            if (presenterHwnd == IntPtr.Zero || !IsWindow(presenterHwnd))
-            {
-                System.Windows.MessageBox.Show($"Found process {SelectedOption.Id} but no valid main window handle.", "Error");
-                return;
-            }
-            GetWindowThreadProcessId(presenterHwnd, out presenterProcessId);
-
-            
             _staticWinEventDelegate = WinEventCallback;
 
             _winEventHook = SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, IntPtr.Zero, _staticWinEventDelegate, 0, 0, WINEVENT_OUTOFCONTEXT);
             System.Diagnostics.Debug.WriteLine($"Turned ON for {SelectedOption.Id}");
 
-            
+            if (_processCheckTimer == null)
+            {
+                _processCheckTimer = new System.Windows.Threading.DispatcherTimer
+                {
+                    Interval = TimeSpan.FromSeconds(1)
+                };
+                _processCheckTimer.Tick += (s, e) => TryResolvePresenterProcess();
+            }
+
+            _processCheckTimer.Start();
+        }
+        private void TryResolvePresenterProcess()
+        {
             try
             {
-                if (presenterHwnd != IntPtr.Zero && IsWindow(presenterHwnd))
+                var foundProcs = System.Diagnostics.Process.GetProcessesByName(SelectedOption?.Id ?? ProcessName);
+                var resolvedHwnd = IntPtr.Zero;
+
+                foreach (var process in foundProcs)
                 {
-                    PostMessage(presenterHwnd, WM_ACTIVATE, (IntPtr)WA_ACTIVE, IntPtr.Zero);
+                    var processHwnd = process.MainWindowHandle;
+                    if (processHwnd != IntPtr.Zero && IsWindow(processHwnd))
+                    {
+                        resolvedHwnd = processHwnd;
+                        break;
+                    }
+                }
+
+                if (resolvedHwnd != _resolvedPresenterHwnd)
+                {
+                    _resolvedPresenterHwnd = resolvedHwnd;
+                    presenterHwnd = resolvedHwnd;
+
+                    if (resolvedHwnd != IntPtr.Zero)
+                    {
+                        GetWindowThreadProcessId(resolvedHwnd, out presenterProcessId);
+                    }
+                    else
+                    {
+                        presenterProcessId = 0;
+                    }
+
+                    if (resolvedHwnd != IntPtr.Zero)
+                    {
+                        PostMessage(resolvedHwnd, WM_ACTIVATE, (IntPtr)WA_ACTIVE, IntPtr.Zero);
+                        System.Diagnostics.Debug.WriteLine($"Resolved process {SelectedOption?.Id ?? ProcessName}");
+                    }
                 }
             }
             catch (Exception ex)
             {
-                System.Diagnostics.Debug.WriteLine($"Error posting activate message: {ex.Message}");
+                System.Diagnostics.Debug.WriteLine($"Error resolving process {SelectedOption?.Id ?? ProcessName}: {ex.Message}");
             }
         }
+
         private void OffMethod()
         {
+            _processCheckTimer?.Stop();
+
             try
             {
                 if (_winEventHook != IntPtr.Zero)
@@ -283,6 +314,8 @@ namespace AlwaysInFocus
             {
                 WPFApp.Current.Exit += (s, e) =>
                 {
+                    _processCheckTimer?.Stop();
+
                     try
                     {
                         if (_winEventHook != IntPtr.Zero)

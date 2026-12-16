@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Drawing;
@@ -45,52 +45,52 @@ namespace AlwaysInFocus
     public class MainViewModel : INotifyPropertyChanged
     {
 
-        // Import FindWindow from user32.dll
+        
         [DllImport("user32.dll", CharSet = CharSet.Auto, SetLastError = true)]
         private static extern IntPtr FindWindow(string lpClassName, string lpWindowName);
 
-        // Import SendMessage from user32.dll (kept for compatibility but not used in shutdown-sensitive flows)
+        
         [DllImport("user32.dll", CharSet = CharSet.Auto, SetLastError = true)]
         private static extern IntPtr SendMessage(IntPtr hWnd, uint Msg, IntPtr wParam, IntPtr lParam);
 
-        // Use PostMessage (non-blocking) instead of SendMessage when restoring focus so the system shutdown won't deadlock
+        
         [DllImport("user32.dll", SetLastError = true)]
         private static extern bool PostMessage(IntPtr hWnd, uint Msg, IntPtr wParam, IntPtr lParam);
 
-        // Import GetWindowThreadProcessId from user32.dll
+        
         [DllImport("user32.dll", SetLastError = true)]
         private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
 
-        // Helper to check validity of hwnd
+        
         [DllImport("user32.dll")]
         [return: MarshalAs(UnmanagedType.Bool)]
         private static extern bool IsWindow(IntPtr hWnd);
 
-        // Import SetWinEventHook from user32.dll
+        
         [DllImport("user32.dll")]
         private static extern IntPtr SetWinEventHook(uint eventMin, uint eventMax, IntPtr hmodWinEventProc, WinEventDelegate lpfnWinEventProc, uint idProcess, uint idThread, uint dwFlags);
 
-        // Import UnhookWinEvent from user32.dll
+        
         [DllImport("user32.dll")]
         private static extern bool UnhookWinEvent(IntPtr hWinEventHook);
 
-        // Constants for window messages
+        
         private const uint WM_ACTIVATE = 0x0006;
         private const int WA_ACTIVE = 1;
 
-        // Constants for event hook
+        
         private const uint EVENT_SYSTEM_FOREGROUND = 0x0003;
         private const uint WINEVENT_OUTOFCONTEXT = 0;
 
-        // Delegate for event hook callback
+        
         private delegate void WinEventDelegate(IntPtr hWinEventHook, uint eventType, IntPtr hwnd, int idObject, int idChild, uint dwEventThread, uint dwmsEventTime);
 
-        // Keep a static reference to the delegate so the GC cannot collect it while Windows may call it
+        
         private static WinEventDelegate _staticWinEventDelegate;
 
         private static IntPtr presenterHwnd;
         private static uint presenterProcessId;
-        private static string ProcessName = "POWERPNT"; // Default to PowerPoint
+        private static string ProcessName = "POWERPNT"; 
         private static System.Diagnostics.Process[] procs = new System.Diagnostics.Process[0];
 
         public bool IsPowerPointSelected { get => isPowerPointSelected; set { isPowerPointSelected = value; OnPropertyChanged(); } }
@@ -151,9 +151,9 @@ namespace AlwaysInFocus
                 return;
             }
 
-            ProcessName = SelectedOption.Id.ToUpperInvariant(); // Ensure case-insensitive comparison
+            ProcessName = SelectedOption.Id.ToUpperInvariant(); 
 
-            // Try get the presenter hwnd up front so we can validate it before attempting to post messages.
+            
             var foundProcs = System.Diagnostics.Process.GetProcessesByName(SelectedOption.Id);
             if (foundProcs.Length == 0)
             {
@@ -169,13 +169,13 @@ namespace AlwaysInFocus
             }
             GetWindowThreadProcessId(presenterHwnd, out presenterProcessId);
 
-            // Keep the delegate rooted to avoid it being GC'd while native code may call it
+            
             _staticWinEventDelegate = WinEventCallback;
 
             _winEventHook = SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, IntPtr.Zero, _staticWinEventDelegate, 0, 0, WINEVENT_OUTOFCONTEXT);
             System.Diagnostics.Debug.WriteLine($"Turned ON for {SelectedOption.Id}");
 
-            // Use PostMessage (non-blocking) instead of SendMessage to avoid deadlocks during shutdown
+            
             try
             {
                 if (presenterHwnd != IntPtr.Zero && IsWindow(presenterHwnd))
@@ -210,7 +210,7 @@ namespace AlwaysInFocus
 
         private static void WinEventCallback(IntPtr hWinEventHook, uint eventType, IntPtr hwnd, int idObject, int idChild, uint dwEventThread, uint dwmsEventTime)
         {
-            // Defensive: any exception in this callback can crash the process when OS is shutting down.
+            
             try
             {
                 procs = System.Diagnostics.Process.GetProcessesByName(ProcessName);
@@ -236,19 +236,19 @@ namespace AlwaysInFocus
                     return;
                 }
 
-                // Get the Process ID of the newly focused window
+                
                 uint activeProcessId;
                 GetWindowThreadProcessId(hwnd, out activeProcessId);
 
-                // Check if the active window has changed from Presenter View
+                
                 if (activeProcessId != presenterProcessId)
                 {
                     Console.WriteLine($"Window focus changed to Process ID: {activeProcessId}. Restoring Presenter View...");
-                    // Use PostMessage (non-blocking). Optionally post twice with a short delay to increase chance of success.
+                    
                     try
                     {
                         PostMessage(presenterHwnd, WM_ACTIVATE, (IntPtr)WA_ACTIVE, IntPtr.Zero);
-                        // schedule a second attempt shortly after to avoid timing issues during OS state changes
+                        
                         Task.Run(() =>
                         {
                             try
@@ -267,7 +267,7 @@ namespace AlwaysInFocus
             }
             catch (Exception ex)
             {
-                // Do not rethrow; swallow to protect shutdown flow
+                
                 Console.WriteLine($"WinEventCallback exception: {ex.Message}");
             }
         }
@@ -278,7 +278,7 @@ namespace AlwaysInFocus
             EditOptionCommand = new RelayCommand(EditOption);
             DeleteOptionCommand = new RelayCommand(DeleteOption);
 
-            // Ensure we unhook on application exit to avoid callbacks after shutdown begins
+            
             if (WPFApp.Current != null)
             {
                 WPFApp.Current.Exit += (s, e) =>
@@ -295,17 +295,17 @@ namespace AlwaysInFocus
                 };
             }
 
-            // Load state first to get the last selected ID
+            
             LoadState();
 
-            // Then load options
+            
             LoadOptions();
 
-            // Ensure PowerPoint option is always first
+            
             if (!DynamicOptions.Any(opt => opt.Id == "POWERPNT"))
                 DynamicOptions.Insert(0, new WindowOption { DisplayText = "PowerPoint Presentation View", Id = "POWERPNT" });
 
-            // Now try to restore the selected option
+            
             if (!string.IsNullOrEmpty(lastSelectedId))
             {
                 var option = DynamicOptions.FirstOrDefault(opt => opt.Id == lastSelectedId);
@@ -315,7 +315,7 @@ namespace AlwaysInFocus
                 }
             }
 
-            // If still no option is selected, select the first one
+            
             if (SelectedOption == null && DynamicOptions.Count > 0)
             {
                 SelectedOption = DynamicOptions[0];
@@ -371,15 +371,15 @@ namespace AlwaysInFocus
                     var lines = File.ReadAllLines(statePath);
                     if (lines.Length >= 2)
                     {
-                        // Load On/Off state
+                        
                         isOn = bool.Parse(lines[0]);
                         OnPropertyChanged(nameof(IsOn));
                         OnPropertyChanged(nameof(OnOffLabel));
 
-                        // Store the selected ID for later use
+                        
                         lastSelectedId = lines[1];
 
-                        // If was on, trigger OnMethod after a short delay to ensure everything is initialized
+                        
                         if (isOn)
                         {
                             System.Windows.Threading.Dispatcher.CurrentDispatcher.BeginInvoke(
@@ -433,9 +433,9 @@ namespace AlwaysInFocus
         public event EventHandler CanExecuteChanged { add { CommandManager.RequerySuggested += value; } remove { CommandManager.RequerySuggested -= value; } }
     }
 
-    /// <summary>
-    /// Interaction logic for MainWindow.xaml
-    /// </summary>
+    
+    
+    
     public partial class MainWindow : Window
     {
         private NotifyIcon trayIcon;
@@ -476,7 +476,7 @@ namespace AlwaysInFocus
             DataContext = new MainViewModel();
             InitializeTrayIcon();
 
-            // Subscribe to property changes
+            
             if (DataContext is MainViewModel vm)
             {
                 vm.PropertyChanged += (s, e) =>
@@ -511,7 +511,7 @@ namespace AlwaysInFocus
 
             openMenuItem.Click += (s, e) =>
             {
-                // Ensure window appears in taskbar and becomes visible
+                
                 ShowInTaskbar = true;
                 Show();
                 WindowState = WindowState.Normal;
@@ -530,7 +530,7 @@ namespace AlwaysInFocus
             exitMenuItem.Click += (s, e) =>
             {
                 trayIcon.Visible = false;
-                // Explicit shutdown to end application (we set ShutdownMode = OnExplicitShutdown)
+                
                 WPFApp.Current.Shutdown();
             };
 
@@ -542,14 +542,14 @@ namespace AlwaysInFocus
 
             trayIcon.DoubleClick += (s, e) =>
             {
-                // Same behaviour as open: show window and put it in taskbar
+                
                 ShowInTaskbar = true;
                 Show();
                 WindowState = WindowState.Normal;
                 Activate();
             };
 
-            // Initialize the menu text based on current state
+            
             if (DataContext is MainViewModel vm)
             {
                 UpdateTrayMenuText(vm.IsOn);
@@ -566,7 +566,7 @@ namespace AlwaysInFocus
 
         private void Window_Closing(object sender, System.ComponentModel.CancelEventArgs e)
         {
-            // Instead of exiting, hide to tray. Remove from taskbar so it behaves like normal tray apps.
+            
             e.Cancel = true;
             Hide();
             ShowInTaskbar = false;
@@ -576,7 +576,7 @@ namespace AlwaysInFocus
         protected override void OnSourceInitialized(EventArgs e)
         {
             base.OnSourceInitialized(e);
-            // this.PreviewMouseDown += MainWindow_PreviewMouseDown;
+            
         }
 
         private void SetGlobalMouseHook()
@@ -606,13 +606,13 @@ namespace AlwaysInFocus
                 Mouse.OverrideCursor = null;
                 RemoveGlobalMouseHook();
 
-                // Get global mouse position
+                
                 System.Drawing.Point cursor = System.Windows.Forms.Cursor.Position;
                 IntPtr hWnd = WindowFromPoint(cursor);
                 System.Text.StringBuilder className = new System.Text.StringBuilder(100);
                 GetClassName(hWnd, className, className.Capacity);
 
-                // Get process name
+                
                 uint pid;
                 GetWindowThreadProcessId(hWnd, out pid);
                 string processName = "";
@@ -623,7 +623,7 @@ namespace AlwaysInFocus
                 }
                 catch { }
 
-                // Add new option if under limit
+                
                 Dispatcher.Invoke(() =>
                 {
                     if (DataContext is MainViewModel vm)
@@ -636,7 +636,7 @@ namespace AlwaysInFocus
                         {
                             System.Windows.MessageBox.Show($"Please delete one of the existing options (max 5).", "Limit Reached");
                         }
-                        // Turn off after picking
+                        
                         vm.IsOn = false;
                     }
                 });
@@ -662,7 +662,7 @@ namespace AlwaysInFocus
         {
 
 
-            //string name = ((System.Windows.Controls.RadioButton)sender).Name;
+            
 
             if (DataContext is MainViewModel vm && sender is System.Windows.Controls.RadioButton rb && rb.DataContext is WindowOption option)
             {
@@ -693,7 +693,7 @@ namespace AlwaysInFocus
         }
         public object[] ConvertBack(object value, Type[] targetTypes, object parameter, System.Globalization.CultureInfo culture)
         {
-            if ((bool)value) return new object[] { null, null }; // Handled in SelectedOption setter
+            if ((bool)value) return new object[] { null, null }; 
             return null;
         } 
     }

@@ -1,4 +1,4 @@
-﻿<Window x:Class="AlwaysInFocus.MainWindow"
+<Window x:Class="AlwaysInFocus.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
@@ -46,9 +46,7 @@
 
         <Image x:Name="BackgroundImage" Source="pack://application:,,,/Always in focus.png" Visibility="Collapsed"/>
         
-        <StackPanel Grid.Row="1" Margin="0,0,0,10">
-            <!-- Dynamic Options -->
-            <ItemsControl ItemsSource="{Binding DynamicOptions}">
+        <StackPanel Grid.Row="1" Margin="0,0,0,10"><ItemsControl ItemsSource="{Binding DynamicOptions}">
                 <ItemsControl.ItemTemplate>
                     <DataTemplate>
                         <Grid Margin="0,2">
